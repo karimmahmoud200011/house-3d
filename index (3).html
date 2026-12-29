@@ -1,0 +1,936 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"/>
+<meta name="theme-color" content="#0d1117"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<title>بيت 10 × 15 م — جولة ثلاثية الأبعاد</title>
+<style>
+  :root{
+    --glass: rgba(16,20,26,.60);
+    --stroke: rgba(255,255,255,.14);
+    --accent: #f3c37a;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{
+    margin:0;height:100%;overflow:hidden;background:#0d1117;color:#eef1f5;
+    font-family:-apple-system,"SF Arabic","Segoe UI",Tahoma,system-ui,sans-serif;
+    touch-action:none;user-select:none;-webkit-user-select:none;
+  }
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block;}
+  .hud{
+    position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;
+    padding:calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right))
+            calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+  }
+  .card{
+    background:var(--glass);border:1px solid var(--stroke);
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    border-radius:16px;box-shadow:0 8px 26px rgba(0,0,0,.28);
+  }
+  .top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;}
+  .title{padding:9px 14px;line-height:1.45;pointer-events:auto;}
+  .title b{display:block;font-size:15px;font-weight:650;letter-spacing:.2px;}
+  .title span{display:block;font-size:11.5px;opacity:.68;margin-top:1px;}
+  .btn{
+    font:inherit;color:inherit;cursor:pointer;border-radius:14px;padding:11px 15px;font-size:13px;
+    pointer-events:auto;transition:transform .12s ease, background .15s ease;
+  }
+  .btn:active{transform:scale(.96);background:rgba(255,255,255,.14);}
+  .bottom{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;}
+  .pad{display:flex;flex-direction:column;align-items:center;gap:8px;}
+  .pad .row{display:flex;gap:8px;}
+  .key{
+    width:60px;height:60px;display:flex;align-items:center;justify-content:center;
+    font-size:19px;pointer-events:auto;color:#f7f9fb;
+  }
+  .key.on{background:rgba(243,195,122,.32);border-color:rgba(243,195,122,.6);}
+  .floors{display:flex;flex-direction:column;gap:8px;}
+  .fl{width:78px;height:46px;font-size:13px;pointer-events:auto;}
+  .fl.on{background:rgba(243,195,122,.30);border-color:rgba(243,195,122,.65);color:#ffe9c4;}
+  #skipBtn{
+    position:fixed;left:50%;transform:translateX(-50%);
+    bottom:calc(26px + env(safe-area-inset-bottom));
+    padding:13px 26px;font-size:14px;border-radius:999px;pointer-events:auto;
+    display:none;
+  }
+  #hint{
+    position:fixed;left:50%;transform:translateX(-50%);
+    bottom:calc(96px + env(safe-area-inset-bottom));
+    font-size:12px;padding:7px 14px;border-radius:999px;opacity:0;transition:opacity .5s ease;
+    pointer-events:none;
+  }
+  #hint.show{opacity:1;}
+  #flash{position:fixed;inset:0;background:#0d1117;opacity:0;pointer-events:none;transition:opacity .22s ease;}
+  #flash.on{opacity:1;}
+  #err{
+    position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:30px;
+    font-size:15px;line-height:1.7;background:#0d1117;
+  }
+  @media (max-height:560px){ .key{width:52px;height:52px;} .fl{height:40px;} }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div class="hud" id="hud" style="display:none">
+  <div class="top">
+    <div class="card title">
+      <b>بيت 10 × 15 م</b>
+      <span id="floorLabel">الدور الأرضي</span>
+    </div>
+    <button class="card btn" id="replayBtn">إعادة الجولة</button>
+  </div>
+  <div class="bottom">
+    <div class="pad">
+      <button class="card key" data-k="fwd" aria-label="تقدّم">▲</button>
+      <div class="row">
+        <button class="card key" data-k="left" aria-label="لفّ شمال">◀</button>
+        <button class="card key" data-k="back" aria-label="تراجع">▼</button>
+        <button class="card key" data-k="right" aria-label="لفّ يمين">▶</button>
+      </div>
+    </div>
+    <div class="floors">
+      <button class="card key fl" data-f="2">الثاني</button>
+      <button class="card key fl" data-f="1">الأول</button>
+      <button class="card key fl on" data-f="0">الأرضي</button>
+    </div>
+  </div>
+</div>
+
+<button class="card btn" id="skipBtn">تخطّي المقدمة</button>
+<div class="card" id="hint">اسحب بإصبعك للالتفاف</div>
+<div id="flash"></div>
+<div id="err"></div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+/* ============================================================
+   بيت ١٠ × ١٥ م — ثلاث أدوار
+   المحاور: x من ٠ إلى ١٠ (العرض)، z من ٠ (الواجهة/الشارع) إلى ١٥ (الظهر)
+   ============================================================ */
+
+const W = 10, D = 15;          // مسطح الدور
+const FH = 3.0;                // ارتفاع الصافي
+const SLAB = 0.30;             // سماكة البلاطة
+const STEPY = FH + SLAB;       // 3.30 من دور لدور
+const LEVELS = [0, STEPY, 2*STEPY];
+const ROOF_Y = 2*STEPY + FH;   // 9.60
+const EYE = 1.65;
+
+const FLOOR_NAMES = ['الدور الأرضي', 'الدور الأول', 'الدور الثاني'];
+
+/* ---------------- renderer / scene ---------------- */
+const canvas = document.getElementById('c');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+} catch (e) {
+  const el = document.getElementById('err');
+  el.style.display = 'grid';
+  el.textContent = 'المتصفح ده مش بيدعم WebGL، فالجولة مش هتشتغل عليه.';
+  throw e;
+}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9fc6e6);
+scene.fog = new THREE.Fog(0xa8cbe6, 55, 130);
+
+const aspect0 = window.innerWidth / window.innerHeight;
+const camera = new THREE.PerspectiveCamera(aspect0 < 1 ? 82 : 66, aspect0, 0.05, 260);
+camera.rotation.order = 'YXZ';
+
+/* ---------------- lights ---------------- */
+scene.add(new THREE.HemisphereLight(0xffffff, 0xd9d2c6, 0.88));
+scene.add(new THREE.AmbientLight(0xffffff, 0.46));
+const sun = new THREE.DirectionalLight(0xfff3e2, 1.25);
+sun.position.set(-28, 42, -34);
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xdfeaff, 0.42);
+fill.position.set(26, 18, 30);
+scene.add(fill);
+
+// إضاءة داخلية لكل دور
+const roomLights = [];
+const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff4dd });
+for (let i = 0; i < 3; i++) {
+  const pts = [[3.4, 2.2], [4.9, 8.6], [7.9, 12.4]];
+  for (const pt of pts) {
+    const pl = new THREE.PointLight(0xfff0d8, 4.2, 9.0, 2);
+    pl.position.set(pt[0], LEVELS[i] + 2.18, pt[1]);
+    scene.add(pl);
+    roomLights.push(pl);
+    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.06, 12), lampMat);
+    lamp.position.set(pt[0], LEVELS[i] + FH - 0.04, pt[1]);
+    scene.add(lamp);
+  }
+}
+
+/* ---------------- materials ---------------- */
+const L = (c, o) => new THREE.MeshLambertMaterial(Object.assign({ color: c }, o || {}));
+const M = {
+  wall:      L(0xf2ece2),
+  wallOut:   L(0xe6dbc9),
+  slab:      L(0xf7f3ec),
+  parapet:   L(0xdcd2c1),
+  tile:      L(0xdcd6cb),
+  tileWarm:  L(0xe2d8c8),
+  kitchen:   L(0xd2d8da),
+  bathTile:  L(0xcfd9dc),
+  wood:      L(0xb98a5a),
+  woodDark:  L(0x8a6440),
+  stair:     L(0xcbbba4),
+  glass:     L(0xbfe0f2, { transparent: true, opacity: 0.30, depthWrite: false }),
+  frame:     L(0x9aa1a6),
+  skirt:     L(0xded6c8),
+  mattress:  L(0xf6f3ec),
+  pillow:    L(0xfbf8f1),
+  blanket:   L(0x6d8ea8),
+  fabric:    L(0x7f8fa0),
+  fabric2:   L(0xa8b4a0),
+  dark:      L(0x4a4f55),
+  metal:     L(0xb9bfc4),
+  counter:   L(0x3f4750),
+  cabinet:   L(0xe8e3d9),
+  door:      L(0x8a5a33),
+  grass:     L(0x8fa96f),
+  sand:      L(0xd9c9a8),
+  road:      L(0x53585d),
+  leaf:      L(0x5d7f4c),
+  trunk:     L(0x8b6a4a),
+  screen:    L(0x1c2126),
+  rug:       L(0xa8785f)
+};
+
+/* ---------------- helpers ---------------- */
+const colliders = [[], [], []];
+
+function box(w, h, d, mat, x, y, z, parent) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  (parent || scene).add(m);
+  return m;
+}
+
+/* جدار بمحور واحد + فتحات (أبواب/شبابيك) */
+function wall(level, x1, z1, x2, z2, o) {
+  o = o || {};
+  const y0 = LEVELS[level] + (o.dy || 0);
+  const h = o.h == null ? FH : o.h;
+  const t = o.t == null ? 0.15 : o.t;
+  const mat = o.mat || M.wall;
+  const horiz = Math.abs(z1 - z2) < 1e-6;
+  const dir = horiz ? Math.sign(x2 - x1) : Math.sign(z2 - z1);
+  const len = Math.abs(horiz ? x2 - x1 : z2 - z1);
+  const ops = (o.openings || []).slice().sort((a, b) => a.at - b.at);
+  const pieces = [];
+  let cur = 0;
+
+  for (const op of ops) {
+    const s = op.at - op.w / 2, e = op.at + op.w / 2;
+    const sill = op.sill == null ? 0 : op.sill;
+    const head = op.head == null ? h : op.head;
+    if (s > cur + 0.001) pieces.push([cur, s, 0, h]);
+    if (sill > 0.001) pieces.push([s, e, 0, sill]);
+    if (head < h - 0.001) pieces.push([s, e, head, h]);
+    if (op.type === 'window') {
+      const cx = horiz ? x1 + dir * (s + (e - s) / 2) : x1;
+      const cz = horiz ? z1 : z1 + dir * (s + (e - s) / 2);
+      const l = e - s, cy = y0 + (sill + head) / 2, hh = head - sill;
+      box(horiz ? l : 0.05, hh, horiz ? 0.05 : l, M.glass, cx, cy, cz);
+      box(horiz ? l : 0.10, 0.07, horiz ? 0.10 : l, M.frame, cx, cy + hh / 2, cz);
+      box(horiz ? l : 0.10, 0.07, horiz ? 0.10 : l, M.frame, cx, cy - hh / 2, cz);
+      box(horiz ? 0.07 : 0.10, hh, horiz ? 0.10 : 0.07, M.frame, cx, cy, cz);
+    }
+    if (op.type === 'door') {
+      const cx = horiz ? x1 + dir * (s + (e - s) / 2) : x1;
+      const cz = horiz ? z1 : z1 + dir * (s + (e - s) / 2);
+      const l = e - s;
+      box(horiz ? l : 0.17, 0.07, horiz ? 0.17 : l, M.door, cx, y0 + head - 0.035, cz);
+      for (const side of [-1, 1]) {
+        const px = horiz ? x1 + dir * (s + (side > 0 ? l : 0)) : x1;
+        const pz = horiz ? z1 : z1 + dir * (s + (side > 0 ? l : 0));
+        box(horiz ? 0.07 : 0.17, head, horiz ? 0.17 : 0.07, M.door, px, y0 + head / 2, pz);
+      }
+    }
+    cur = e;
+  }
+  if (cur < len - 0.001) pieces.push([cur, len, 0, h]);
+
+  for (const p of pieces) {
+    const a = p[0], b = p[1], ya = p[2], yb = p[3];
+    const l = b - a, hh = yb - ya;
+    if (l < 0.006 || hh < 0.006) continue;
+    const cx = horiz ? x1 + dir * (a + l / 2) : x1;
+    const cz = horiz ? z1 : z1 + dir * (a + l / 2);
+    box(horiz ? l : t, hh, horiz ? t : l, mat, cx, y0 + (ya + yb) / 2, cz);
+    if (ya < 0.001) {
+      box(horiz ? l : t + 0.03, 0.11, horiz ? t + 0.03 : l, M.skirt, cx, y0 + 0.055, cz);
+    }
+    if (ya < 0.6 && hh > 0.55) {
+      const ht = t / 2;
+      colliders[level].push({
+        x1: horiz ? Math.min(cx - l / 2, cx + l / 2) : cx - ht,
+        x2: horiz ? Math.max(cx - l / 2, cx + l / 2) : cx + ht,
+        z1: horiz ? cz - ht : Math.min(cz - l / 2, cz + l / 2),
+        z2: horiz ? cz + ht : Math.max(cz - l / 2, cz + l / 2)
+      });
+    }
+  }
+}
+
+function slabRect(y, x1, z1, x2, z2, mat) {
+  box(x2 - x1, SLAB, z2 - z1, mat || M.slab, (x1 + x2) / 2, y + SLAB / 2, (z1 + z2) / 2);
+}
+function floorRect(level, r, mat) {
+  box(r[2] - r[0], 0.05, r[3] - r[1], mat, (r[0] + r[2]) / 2, LEVELS[level] + 0.025, (r[1] + r[3]) / 2);
+}
+
+/* ---------------- التخطيط ---------------- */
+// الدور الأرضي
+const G = {
+  hall:     [0, 0, 7.2, 4.0],
+  corridor: [3.8, 4.0, 5.8, 15.0],
+  pocket:   [5.8, 4.0, 7.2, 5.0],
+  kitchen:  [0, 4.0, 3.8, 7.6],
+  bath:     [0, 7.6, 3.8, 10.4],
+  room1:    [0, 10.4, 3.8, 15.0],
+  stair:    [7.2, 0.25, 9.9, 5.0],
+  room2:    [5.8, 5.0, 10, 10.0],
+  room3:    [5.8, 10.0, 10, 15.0]
+};
+// الأدوار العلوية
+const U = {
+  hall:     [0, 0, 7.2, 5.0],
+  corridor: [3.8, 5.0, 5.8, 15.0],
+  kitchen:  [0, 5.0, 3.8, 8.6],
+  bath:     [0, 8.6, 3.8, 11.4],
+  room1:    [0, 11.4, 3.8, 15.0],
+  stair:    [7.2, 0.25, 9.9, 5.0],
+  room2:    [5.8, 5.0, 10, 10.0],
+  room3:    [5.8, 10.0, 10, 15.0]
+};
+
+/* ---------------- البلاطات ---------------- */
+slabRect(-SLAB, 0, 0, W, D);                        // أرضية الدور الأرضي
+slabRect(FH, 0, 0, 7.2, D);                          // بلاطة الأول (مع فتحة السلم)
+slabRect(FH, 7.2, 5.0, W, D);
+slabRect(2 * STEPY, 0, 0, 7.2, D);                   // بلاطة الثاني
+slabRect(2 * STEPY, 7.2, 5.0, W, D);
+slabRect(ROOF_Y, 0, 0, W, D, M.parapet);             // السطح
+
+/* ---------------- أرضيات الغرف ---------------- */
+for (const k in G) {
+  const r = G[k];
+  let mat = M.tile;
+  if (k === 'kitchen') mat = M.kitchen;
+  if (k === 'bath') mat = M.bathTile;
+  if (k === 'room1' || k === 'room2' || k === 'room3') mat = M.wood;
+  if (k === 'stair') mat = M.stair;
+  floorRect(0, r, mat);
+}
+for (const lv of [1, 2]) {
+  for (const k in U) {
+    const r = U[k];
+    let mat = M.tile;
+    if (k === 'kitchen') mat = M.kitchen;
+    if (k === 'bath') mat = M.bathTile;
+    if (k === 'room1' || k === 'room2' || k === 'room3') mat = M.wood;
+    if (k === 'stair') mat = M.stair;
+    floorRect(lv, r, mat);
+  }
+}
+
+/* ---------------- الجدران الخارجية ---------------- */
+const EXT = { t: 0.25, mat: M.wallOut };
+
+// الدور الأرضي
+wall(0, 0, 0, W, 0, Object.assign({}, EXT, { openings: [
+  { at: 3.2, w: 1.35, head: 2.35 },                                   // الباب الرئيسي
+  { at: 1.25, w: 1.2, sill: 0.95, head: 2.2, type: 'window' },
+  { at: 5.55, w: 1.7, sill: 0.95, head: 2.2, type: 'window' },
+  { at: 8.6, w: 1.2, sill: 1.10, head: 2.2, type: 'window' }
+]}));
+wall(0, 0, D, W, D, Object.assign({}, EXT, { openings: [
+  { at: 1.9, w: 1.6, sill: 0.95, head: 2.2, type: 'window' },
+  { at: 4.8, w: 1.0, sill: 1.10, head: 2.2, type: 'window' },
+  { at: 8.0, w: 1.6, sill: 0.95, head: 2.2, type: 'window' }
+]}));
+wall(0, 0, 0, 0, D, Object.assign({}, EXT, { openings: [
+  { at: 2.0, w: 1.6, sill: 0.95, head: 2.2, type: 'window' },
+  { at: 5.6, w: 1.2, sill: 1.15, head: 2.2, type: 'window' },
+  { at: 8.9, w: 0.9, sill: 1.50, head: 2.2, type: 'window' },
+  { at: 12.6, w: 1.4, sill: 0.95, head: 2.2, type: 'window' }
+]}));
+wall(0, W, 0, W, D, Object.assign({}, EXT, { openings: [
+  { at: 2.0, w: 1.6, sill: 0.95, head: 2.2, type: 'window' },
+  { at: 7.4, w: 1.4, sill: 0.95, head: 2.2, type: 'window' },
+  { at: 12.4, w: 1.4, sill: 0.95, head: 2.2, type: 'window' }
+]}));
+
+// الدوران الأول والثاني
+for (const lv of [1, 2]) {
+  wall(lv, 0, 0, W, 0, Object.assign({}, EXT, { openings: [
+    { at: 1.3, w: 1.4, sill: 0.95, head: 2.2, type: 'window' },
+    { at: 5.0, w: 1.8, sill: 0.95, head: 2.2, type: 'window' },
+    { at: 8.6, w: 1.2, sill: 1.10, head: 2.2, type: 'window' }
+  ]}));
+  wall(lv, 0, D, W, D, Object.assign({}, EXT, { openings: [
+    { at: 1.9, w: 1.6, sill: 0.95, head: 2.2, type: 'window' },
+    { at: 4.8, w: 1.0, sill: 1.10, head: 2.2, type: 'window' },
+    { at: 8.0, w: 1.6, sill: 0.95, head: 2.2, type: 'window' }
+  ]}));
+  wall(lv, 0, 0, 0, D, Object.assign({}, EXT, { openings: [
+    { at: 2.2, w: 1.6, sill: 0.95, head: 2.2, type: 'window' },
+    { at: 6.6, w: 1.2, sill: 1.15, head: 2.2, type: 'window' },
+    { at: 9.9, w: 0.9, sill: 1.50, head: 2.2, type: 'window' },
+    { at: 13.2, w: 1.4, sill: 0.95, head: 2.2, type: 'window' }
+  ]}));
+  wall(lv, W, 0, W, D, Object.assign({}, EXT, { openings: [
+    { at: 2.2, w: 1.6, sill: 0.95, head: 2.2, type: 'window' },
+    { at: 7.4, w: 1.4, sill: 0.95, head: 2.2, type: 'window' },
+    { at: 12.4, w: 1.4, sill: 0.95, head: 2.2, type: 'window' }
+  ]}));
+}
+
+/* ---------------- الجدران الداخلية ---------------- */
+// الدور الأرضي
+wall(0, 0, 4.0, 7.2, 4.0, { openings: [
+  { at: 1.9, w: 0.9, head: 2.15, type: 'door' },
+  { at: 4.8, w: 2.0, head: 2.35 }
+]});
+wall(0, 5.8, 5.0, 10, 5.0, {});
+wall(0, 3.8, 4.0, 3.8, 15.0, { openings: [
+  { at: 5.0, w: 0.85, head: 2.15, type: 'door' },
+  { at: 8.4, w: 0.9, head: 2.15, type: 'door' }
+]});
+wall(0, 0, 7.6, 3.8, 7.6, {});
+wall(0, 0, 10.4, 3.8, 10.4, {});
+wall(0, 5.8, 5.0, 5.8, 15.0, { openings: [
+  { at: 2.0, w: 0.9, head: 2.15, type: 'door' },
+  { at: 7.5, w: 0.9, head: 2.15, type: 'door' }
+]});
+wall(0, 5.8, 10.0, 10, 10.0, {});
+wall(0, 7.2, 4.0, 7.2, 5.0, {});
+
+// الأدوار العلوية
+for (const lv of [1, 2]) {
+  wall(lv, 0, 5.0, 10, 5.0, { openings: [{ at: 4.8, w: 2.0, head: 2.35 }] });
+  wall(lv, 3.8, 5.0, 3.8, 15.0, { openings: [
+    { at: 1.4, w: 0.9, head: 2.15, type: 'door' },
+    { at: 5.0, w: 0.85, head: 2.15, type: 'door' },
+    { at: 8.2, w: 0.9, head: 2.15, type: 'door' }
+  ]});
+  wall(lv, 0, 8.6, 3.8, 8.6, {});
+  wall(lv, 0, 11.4, 3.8, 11.4, {});
+  wall(lv, 5.8, 5.0, 5.8, 15.0, { openings: [
+    { at: 2.0, w: 0.9, head: 2.15, type: 'door' },
+    { at: 7.5, w: 0.9, head: 2.15, type: 'door' }
+  ]});
+  wall(lv, 5.8, 10.0, 10, 10.0, {});
+}
+
+/* ---------------- السلم ---------------- */
+function buildStair(level) {
+  const y0 = LEVELS[level];
+  const n = 11, half = STEPY / 2;
+  const zA = 1.45, runA = 3.05, sr = runA / n;
+  const xA1 = 7.35, xA2 = 8.45;
+  const xB1 = 8.65, xB2 = 9.75;
+
+  for (let i = 0; i < n; i++) {
+    const h = (i + 1) * half / n;
+    const zc = zA + i * sr + sr / 2;
+    box(xA2 - xA1, h, sr, M.stair, (xA1 + xA2) / 2, y0 + h / 2, zc);
+  }
+  // بسطة الدور النصفي
+  const lz1 = zA + runA, lz2 = 4.95;
+  box(xB2 - xA1, 0.20, lz2 - lz1, M.stair, (xA1 + xB2) / 2, y0 + half - 0.10, (lz1 + lz2) / 2);
+
+  for (let i = 0; i < n; i++) {
+    const h = half + (i + 1) * half / n;
+    const zc = lz1 - i * sr - sr / 2;
+    box(xB2 - xB1, h, sr, M.stair, (xB1 + xB2) / 2, y0 + h / 2, zc);
+  }
+  // بسطة الوصول للدور اللي فوق
+  box(xB2 - 7.2, 0.20, 1.40, M.stair, (7.2 + xB2) / 2, y0 + STEPY - 0.10, 0.75);
+  box(W - 9.9 + 0.0, 0.20, 1.40, M.stair, 9.95, y0 + STEPY - 0.10, 0.75);
+
+  // درابزين بسيط
+  for (let i = 0; i < n; i += 2) {
+    const h = (i + 1) * half / n;
+    const zc = zA + i * sr + sr / 2;
+    box(0.05, 0.95, 0.05, M.metal, xA1 + 0.03, y0 + h + 0.47, zc);
+  }
+  box(0.05, 0.06, runA, M.metal, xA1 + 0.03, y0 + half + 0.95, zA + runA / 2);
+  for (let i = 0; i < n; i += 2) {
+    const h = half + (i + 1) * half / n;
+    const zc = lz1 - i * sr - sr / 2;
+    box(0.05, 0.95, 0.05, M.metal, xB2 - 0.03, y0 + h + 0.47, zc);
+  }
+  box(0.05, 0.06, runA, M.metal, xB2 - 0.03, y0 + STEPY + 0.95, lz1 - runA / 2);
+}
+buildStair(0);
+buildStair(1);
+
+// منع الدخول في بئر السلم من غير الدرج
+for (const lv of [0, 1, 2]) {
+  colliders[lv].push({ x1: 7.18, x2: 9.95, z1: 1.5, z2: 4.98 });
+}
+
+/* ---------------- الفرش ---------------- */
+function furn(level, x, z, rot, fw, fd) {
+  const g = new THREE.Group();
+  g.position.set(x, LEVELS[level], z);
+  g.rotation.y = rot * Math.PI / 180;
+  scene.add(g);
+  if (fw > 0) {
+    const c = Math.abs(Math.cos(rot * Math.PI / 180)), s = Math.abs(Math.sin(rot * Math.PI / 180));
+    const ew = fw * c + fd * s, ed = fw * s + fd * c;
+    colliders[level].push({ x1: x - ew / 2, x2: x + ew / 2, z1: z - ed / 2, z2: z + ed / 2 });
+  }
+  return g;
+}
+
+function bed(level, x, z, rot) {
+  const g = furn(level, x, z, rot, 1.75, 2.15);
+  box(1.6, 0.34, 2.0, M.woodDark, 0, 0.17, 0, g);
+  box(1.52, 0.20, 1.92, M.mattress, 0, 0.44, 0, g);
+  box(1.7, 0.75, 0.10, M.woodDark, 0, 0.38, -1.0, g);
+  box(0.52, 0.14, 0.40, M.pillow, -0.34, 0.58, -0.62, g);
+  box(0.52, 0.14, 0.40, M.pillow, 0.34, 0.58, -0.62, g);
+  box(1.56, 0.10, 1.00, M.blanket, 0, 0.57, 0.34, g);
+  box(0.50, 0.52, 0.40, M.woodDark, 1.05, 0.26, -0.75, g);   // كومودينو
+}
+function wardrobe(level, x, z, rot, w) {
+  w = w || 1.7;
+  const g = furn(level, x, z, rot, w, 0.62);
+  box(w, 2.15, 0.60, M.wood, 0, 1.07, 0, g);
+  box(0.04, 1.9, 0.02, M.metal, 0, 1.05, 0.31, g);
+}
+function sofa(level, x, z, rot, len) {
+  len = len || 2.3;
+  const g = furn(level, x, z, rot, len, 0.95);
+  box(len, 0.38, 0.9, M.fabric, 0, 0.19, 0, g);
+  box(len, 0.62, 0.18, M.fabric, 0, 0.62, -0.36, g);
+  box(0.18, 0.30, 0.9, M.fabric, -len / 2 + 0.09, 0.53, 0, g);
+  box(0.18, 0.30, 0.9, M.fabric, len / 2 - 0.09, 0.53, 0, g);
+  box(len - 0.3, 0.14, 0.62, M.fabric2, 0, 0.46, 0.06, g);
+}
+function table(level, x, z, w, d, h) {
+  const g = furn(level, x, z, 0, w, d);
+  box(w, 0.06, d, M.wood, 0, h || 0.42, 0, g);
+  box(w - 0.12, 0.36, d - 0.12, M.woodDark, 0, (h || 0.42) / 2 - 0.03, 0, g);
+}
+function dining(level, x, z) {
+  const g = furn(level, x, z, 0, 1.5, 1.0);
+  box(1.5, 0.07, 0.95, M.wood, 0, 0.74, 0, g);
+  box(0.1, 0.72, 0.1, M.woodDark, -0.65, 0.36, -0.38, g);
+  box(0.1, 0.72, 0.1, M.woodDark, 0.65, 0.36, -0.38, g);
+  box(0.1, 0.72, 0.1, M.woodDark, -0.65, 0.36, 0.38, g);
+  box(0.1, 0.72, 0.1, M.woodDark, 0.65, 0.36, 0.38, g);
+  for (const cx of [-0.45, 0.45]) for (const cz of [-0.75, 0.75]) {
+    box(0.42, 0.44, 0.42, M.fabric2, cx, 0.22, cz, g);
+    box(0.42, 0.5, 0.08, M.fabric2, cx, 0.7, cz + (cz > 0 ? 0.17 : -0.17), g);
+  }
+}
+function tvUnit(level, x, z, rot) {
+  const g = furn(level, x, z, rot, 1.6, 0.45);
+  box(1.6, 0.45, 0.42, M.wood, 0, 0.22, 0, g);
+  box(1.25, 0.72, 0.06, M.screen, 0, 1.05, -0.05, g);
+}
+function kitchenRun(level, x, z, rot, len) {
+  const g = furn(level, x, z, rot, len, 0.62);
+  box(len, 0.88, 0.60, M.cabinet, 0, 0.44, 0, g);
+  box(len, 0.06, 0.64, M.counter, 0, 0.91, 0, g);
+  box(len, 0.70, 0.35, M.cabinet, 0, 2.05, -0.12, g);
+  box(0.5, 0.03, 0.36, M.metal, len * 0.18, 0.945, 0.05, g);
+  box(0.55, 0.02, 0.42, M.dark, -len * 0.2, 0.945, 0.02, g);   // بوتاجاز
+}
+function fridge(level, x, z) {
+  const g = furn(level, x, z, 0, 0.7, 0.7);
+  box(0.7, 1.75, 0.68, M.metal, 0, 0.87, 0, g);
+  box(0.66, 0.02, 0.6, M.dark, 0, 1.12, 0.04, g);
+}
+function toilet(level, x, z, rot) {
+  const g = furn(level, x, z, rot, 0.45, 0.7);
+  box(0.40, 0.40, 0.55, M.mattress, 0, 0.20, 0.05, g);
+  box(0.44, 0.30, 0.20, M.mattress, 0, 0.60, -0.26, g);
+}
+function basin(level, x, z, rot) {
+  const g = furn(level, x, z, rot, 0.6, 0.45);
+  box(0.55, 0.14, 0.42, M.mattress, 0, 0.82, 0, g);
+  box(0.14, 0.80, 0.14, M.mattress, 0, 0.40, 0, g);
+}
+function rug(level, x, z, w, d, mat) {
+  box(w, 0.02, d, mat || M.rug, x, LEVELS[level] + 0.06, z);
+}
+function plant(level, x, z) {
+  const g = furn(level, x, z, 0, 0.45, 0.45);
+  box(0.34, 0.36, 0.34, M.woodDark, 0, 0.18, 0, g);
+  box(0.5, 0.5, 0.5, M.leaf, 0, 0.62, 0, g);
+  box(0.36, 0.36, 0.36, M.leaf, 0.06, 0.95, 0.04, g);
+}
+
+/* الدور الأرضي */
+sofa(0, 1.0, 2.4, 90, 2.4);
+table(0, 2.7, 2.4, 1.1, 0.65, 0.42);
+rug(0, 2.2, 2.4, 2.8, 2.2, M.rug);
+tvUnit(0, 5.3, 0.55, 0);
+plant(0, 6.7, 3.6);
+sofa(0, 6.6, 1.5, 270, 1.8);
+
+bed(0, 1.7, 13.3, 180);
+wardrobe(0, 1.1, 11.2, 0, 1.6);
+
+bed(0, 7.7, 7.2, 0);
+wardrobe(0, 9.35, 9.35, 90, 1.7);
+
+bed(0, 7.7, 12.5, 180);
+wardrobe(0, 6.4, 14.35, 0, 1.7);
+
+kitchenRun(0, 1.85, 4.45, 0, 3.4);
+fridge(0, 3.3, 7.15);
+box(0.6, 0.85, 0.55, M.cabinet, 3.4, 0.42, 5.2);
+
+toilet(0, 0.6, 9.9, 0);
+basin(0, 1.9, 7.95, 0);
+box(0.75, 0.85, 0.6, M.metal, 3.35, 0.42, 8.0);   // غسالة
+
+/* الأدوار العلوية */
+for (const lv of [1, 2]) {
+  sofa(lv, 1.0, 2.6, 90, 2.6);
+  table(lv, 3.0, 2.6, 1.2, 0.7, 0.42);
+  rug(lv, 2.4, 2.6, 3.0, 2.4, M.rug);
+  tvUnit(lv, 5.2, 0.55, 0);
+  plant(lv, 6.7, 4.4);
+  dining(lv, 4.9, 4.2);
+
+  bed(lv, 1.7, 13.4, 180);
+  wardrobe(lv, 1.1, 12.0, 0, 1.6);
+
+  bed(lv, 7.8, 7.2, 0);
+  wardrobe(lv, 9.35, 9.35, 90, 1.7);
+
+  bed(lv, 7.8, 12.6, 180);
+  wardrobe(lv, 6.4, 14.35, 0, 1.7);
+
+  kitchenRun(lv, 1.85, 5.45, 0, 3.4);
+  fridge(lv, 3.3, 8.15);
+
+  toilet(lv, 0.6, 10.9, 0);
+  basin(lv, 1.9, 8.95, 0);
+  box(0.75, 0.85, 0.6, M.metal, 3.35, 0.42, 9.0);
+}
+
+/* ---------------- السطح ---------------- */
+// سور السطح
+wall(2, 0, 0, W, 0, { dy: FH, h: 0.95, t: 0.2, mat: M.parapet });
+wall(2, 0, D, W, D, { dy: FH, h: 0.95, t: 0.2, mat: M.parapet });
+wall(2, 0, 0, 0, D, { dy: FH, h: 0.95, t: 0.2, mat: M.parapet });
+wall(2, W, 0, W, D, { dy: FH, h: 0.95, t: 0.2, mat: M.parapet });
+// خزان مياه
+box(1.6, 1.1, 1.6, M.metal, 2.2, ROOF_Y + 0.55, 11.5);
+box(0.3, 0.5, 0.3, M.dark, 2.2, ROOF_Y + 1.35, 11.5);
+
+/* ---------------- الموقع ---------------- */
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), M.sand);
+ground.rotation.x = -Math.PI / 2;
+ground.position.set(W / 2, -0.32, D / 2);
+scene.add(ground);
+
+const road = box(44, 0.06, 7, M.road, W / 2, -0.29, -7.5);
+const walk = box(44, 0.06, 1.6, M.tileWarm, W / 2, -0.28, -3.4);
+
+// سور الحديقة الأمامية
+wall(0, -2.4, -2.6, 2.4, -2.6, { dy: -0.32, h: 1.0, t: 0.25, mat: M.parapet });
+wall(0, 4.2, -2.6, 12.4, -2.6, { dy: -0.32, h: 1.0, t: 0.25, mat: M.parapet });
+wall(0, -2.4, -2.6, -2.4, 17.4, { dy: -0.32, h: 1.0, t: 0.25, mat: M.parapet });
+wall(0, 12.4, -2.6, 12.4, 17.4, { dy: -0.32, h: 1.0, t: 0.25, mat: M.parapet });
+
+// ممر الدخول
+box(2.4, 0.05, 2.6, M.tileWarm, 3.2, -0.27, -1.3);
+
+// نخلة
+function palm(x, z, s) {
+  s = s || 1;
+  const g = new THREE.Group();
+  g.position.set(x, -0.3, z);
+  g.scale.setScalar(s);
+  scene.add(g);
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 3.4, 8), M.trunk);
+  trunk.position.y = 1.7;
+  g.add(trunk);
+  for (let i = 0; i < 7; i++) {
+    const a = i * Math.PI * 2 / 7;
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.08, 0.5), M.leaf);
+    leaf.position.set(Math.cos(a) * 1.0, 3.45, Math.sin(a) * 1.0);
+    leaf.rotation.y = -a;
+    leaf.rotation.z = -0.28;
+    g.add(leaf);
+  }
+}
+palm(-1.2, -1.4, 1);
+palm(11.6, 1.2, 0.9);
+palm(11.4, 13.5, 1.05);
+
+/* ---------------- اللاعب ---------------- */
+const player = { x: 3.2, z: 2.4, yaw: Math.PI, pitch: 0, level: 0, speed: 2.7, radius: 0.3 };
+
+function blocked(level, x, z) {
+  const r = player.radius;
+  const list = colliders[level];
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (x > c.x1 - r && x < c.x2 + r && z > c.z1 - r && z < c.z2 + r) return true;
+  }
+  return false;
+}
+
+function applyCamera() {
+  camera.position.set(player.x, LEVELS[player.level] + EYE, player.z);
+  camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+}
+
+/* ---------------- المقدمة السينمائية ---------------- */
+const pathPts = [
+  [3.20, 1.95, -17.0],
+  [3.20, 1.80, -8.5],
+  [3.20, 1.66, -2.2],
+  [3.25, 1.65, 1.2],
+  [4.40, 1.65, 2.6],
+  [4.90, 1.65, 4.6],
+  [4.90, 1.65, 10.6],
+  [5.60, 1.65, 12.40],
+  [7.60, 1.65, 12.50],
+  [8.40, 1.65, 11.60],
+  [5.00, 1.65, 12.45],
+  [4.85, 1.65, 9.0],
+  [4.50, 1.65, 3.0],
+  [3.30, 1.65, 2.6]
+];
+const lookPts = [
+  [3.20, 3.30, 0],
+  [3.20, 2.50, 0],
+  [3.20, 1.80, 3],
+  [3.80, 1.65, 7],
+  [8.20, 2.00, 2.6],
+  [4.90, 1.60, 11.5],
+  [4.90, 1.55, 15],
+  [8.00, 1.35, 13.2],
+  [8.40, 1.25, 13.6],
+  [6.60, 1.35, 13.9],
+  [5.00, 1.60, 6.0],
+  [4.40, 1.65, 1.0],
+  [4.30, 1.65, 0.0],
+  [3.20, 1.80, -4.0]
+];
+const v3 = a => new THREE.Vector3(a[0], a[1], a[2]);
+const posCurve = new THREE.CatmullRomCurve3(pathPts.map(v3), false, 'catmullrom', 0.12);
+const lookCurve = new THREE.CatmullRomCurve3(lookPts.map(v3), false, 'catmullrom', 0.12);
+
+const intro = { active: true, t: 0, dur: 20.0, t0: 0 };
+
+const tmpP = new THREE.Vector3();
+const tmpL = new THREE.Vector3();
+
+function startIntro() {
+  intro.active = true;
+  intro.t = 0;
+  intro.t0 = performance.now();
+  document.getElementById('hud').style.display = 'none';
+  document.getElementById('skipBtn').style.display = 'block';
+  document.getElementById('hint').classList.remove('show');
+}
+function endIntro(skipped) {
+  if (!intro.active) return;
+  intro.active = false;
+  document.getElementById('skipBtn').style.display = 'none';
+  document.getElementById('hud').style.display = 'flex';
+  if (skipped) {
+    player.level = 0;
+    player.x = 3.2; player.z = 2.4; player.yaw = Math.PI; player.pitch = 0;
+  } else {
+    player.x = pathPts[pathPts.length - 1][0];
+    player.z = pathPts[pathPts.length - 1][2];
+    const d = new THREE.Vector3().subVectors(tmpL, tmpP);
+    player.yaw = Math.atan2(-d.x, -d.z);
+    player.pitch = 0;
+  }
+  applyCamera();
+  setTimeout(() => {
+    const h = document.getElementById('hint');
+    h.classList.add('show');
+    setTimeout(() => h.classList.remove('show'), 3200);
+  }, 600);
+}
+
+/* ---------------- الواجهة ---------------- */
+const keys = { fwd: false, back: false, left: false, right: false };
+const floorLabel = document.getElementById('floorLabel');
+
+document.querySelectorAll('[data-k]').forEach(btn => {
+  const k = btn.dataset.k;
+  const on = e => { e.preventDefault(); keys[k] = true; btn.classList.add('on'); };
+  const off = e => { e.preventDefault(); keys[k] = false; btn.classList.remove('on'); };
+  btn.addEventListener('pointerdown', on);
+  btn.addEventListener('pointerup', off);
+  btn.addEventListener('pointercancel', off);
+  btn.addEventListener('pointerleave', off);
+  btn.addEventListener('contextmenu', e => e.preventDefault());
+});
+
+const flash = document.getElementById('flash');
+function setFloor(n) {
+  if (n === player.level) return;
+  flash.classList.add('on');
+  setTimeout(() => {
+    player.level = n;
+    player.x = 6.6; player.z = 2.4; player.yaw = Math.PI; player.pitch = 0;
+    applyCamera();
+    floorLabel.textContent = FLOOR_NAMES[n];
+    document.querySelectorAll('[data-f]').forEach(b => b.classList.toggle('on', +b.dataset.f === n));
+    flash.classList.remove('on');
+  }, 190);
+}
+document.querySelectorAll('[data-f]').forEach(b => {
+  b.addEventListener('click', () => setFloor(+b.dataset.f));
+});
+
+document.getElementById('skipBtn').addEventListener('click', () => endIntro(true));
+document.getElementById('replayBtn').addEventListener('click', () => {
+  player.level = 0;
+  document.querySelectorAll('[data-f]').forEach(b => b.classList.toggle('on', b.dataset.f === '0'));
+  floorLabel.textContent = FLOOR_NAMES[0];
+  startIntro();
+});
+
+// سحب للإلتفاف
+let drag = null;
+canvas.addEventListener('pointerdown', e => {
+  if (intro.active) return;
+  drag = { x: e.clientX, y: e.clientY };
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if (!drag || intro.active) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.x = e.clientX; drag.y = e.clientY;
+  player.yaw -= dx * 0.006;
+  player.pitch -= dy * 0.005;
+  player.pitch = Math.max(-1.15, Math.min(1.15, player.pitch));
+});
+const endDrag = () => { drag = null; };
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
+
+/* ---------------- الحلقة ---------------- */
+const clock = new THREE.Clock();
+let frozen = false;
+
+function update(dt) {
+  if (intro.active) {
+    intro.t = (performance.now() - intro.t0) / 1000 / intro.dur;
+    const t = Math.min(intro.t, 1);
+    const e = t * t * (3 - 2 * t);
+    posCurve.getPoint(e, tmpP);
+    lookCurve.getPoint(e, tmpL);
+    camera.position.copy(tmpP);
+    camera.lookAt(tmpL);
+    if (t >= 1) endIntro(false);
+    return;
+  }
+
+  const turn = 1.9;
+  if (keys.left) player.yaw += turn * dt;
+  if (keys.right) player.yaw -= turn * dt;
+
+  let fwd = 0;
+  if (keys.fwd) fwd += 1;
+  if (keys.back) fwd -= 1;
+
+  if (fwd !== 0) {
+    const sp = player.speed * fwd * dt;
+    const nx = player.x - Math.sin(player.yaw) * sp;
+    const nz = player.z - Math.cos(player.yaw) * sp;
+    if (!blocked(player.level, nx, player.z)) player.x = nx;
+    if (!blocked(player.level, player.x, nz)) player.z = nz;
+    player.x = Math.max(0.35, Math.min(W - 0.35, player.x));
+    player.z = Math.max(0.35, Math.min(D - 0.35, player.z));
+  }
+  applyCamera();
+}
+
+function loop() {
+  requestAnimationFrame(loop);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (!frozen) update(dt);
+  renderer.render(scene, camera);
+}
+
+window.addEventListener('resize', () => {
+  const a = window.innerWidth / window.innerHeight;
+  camera.aspect = a;
+  camera.fov = a < 1 ? 82 : 66;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+});
+
+/* ---------------- بدء ---------------- */
+startIntro();
+applyCamera();
+loop();
+
+// للتجربة الآلية
+const _v = new THREE.Vector3();
+window.__house = {
+  freeze(v) { frozen = !!v; },
+  introAt(t) { intro.t0 = performance.now() - t * intro.dur * 1000; },
+  look(px, py, pz, tx, ty, tz, keepHud) {
+    frozen = true;
+    intro.active = false;
+    document.getElementById('skipBtn').style.display = 'none';
+    document.getElementById('hud').style.display = keepHud ? 'flex' : 'none';
+    camera.position.set(px, py, pz);
+    camera.lookAt(new THREE.Vector3(tx, ty, tz));
+  },
+  slice(level) {
+    const cut = LEVELS[level] + FH + 0.02;
+    scene.traverse(o => {
+      if (o.isMesh) {
+        o.getWorldPosition(_v);
+        if (o.userData._orig === undefined) o.userData._orig = o.visible;
+        o.visible = _v.y < cut;
+      }
+    });
+  },
+  showAll() {
+    scene.traverse(o => { if (o.isMesh && o.userData._orig !== undefined) o.visible = o.userData._orig; });
+  },
+  camera, scene, THREE,
+  player, setFloor, endIntro, startIntro, intro,
+  jump(level, x, z, yaw, pitch) {
+    player.level = level; player.x = x; player.z = z;
+    if (yaw != null) player.yaw = yaw;
+    if (pitch != null) player.pitch = pitch;
+    floorLabel.textContent = FLOOR_NAMES[level];
+    document.querySelectorAll('[data-f]').forEach(b => b.classList.toggle('on', +b.dataset.f === level));
+    intro.active = false;
+    document.getElementById('skipBtn').style.display = 'none';
+    document.getElementById('hud').style.display = 'flex';
+    applyCamera();
+  }
+};
+</script>
+</body>
+</html>
