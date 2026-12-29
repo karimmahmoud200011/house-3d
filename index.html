@@ -672,16 +672,16 @@ function palm(x, z, s) {
   g.add(trunk);
   for (let i = 0; i < 7; i++) {
     const a = i * Math.PI * 2 / 7;
-    const leaf = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.08, 0.5), M.leaf);
-    leaf.position.set(Math.cos(a) * 1.0, 3.45, Math.sin(a) * 1.0);
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.08, 0.45), M.leaf);
+    leaf.position.set(Math.cos(a) * 0.85, 3.45, Math.sin(a) * 0.85);
     leaf.rotation.y = -a;
     leaf.rotation.z = -0.28;
     g.add(leaf);
   }
 }
-palm(-1.2, -1.4, 1);
-palm(11.6, 1.2, 0.9);
-palm(11.4, 13.5, 1.05);
+palm(-2.2, -2.2, 1);
+palm(13.0, 3.2, 0.9);
+palm(12.9, 14.6, 1.05);
 
 /* ---------------- اللاعب ---------------- */
 const player = { x: 3.2, z: 2.4, yaw: Math.PI, pitch: 0, level: 0, speed: 2.7, radius: 0.3 };
